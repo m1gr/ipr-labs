@@ -4,6 +4,7 @@
 **Выполнил:** Виноградов Михаил Романович  
 **Группа:** М8О-103БВ-26  
 **Дата выполнения и проверки:** 21 ноября 2026 года
+**Исправление и повторная проверка:** 23 ноября 2026 года
 
 ## 1. Цель работы
 
@@ -73,11 +74,19 @@ Flask преобразует возвращаемый словарь Python в J
 `app.json.ensure_ascii = False` сохраняет русские буквы в сообщениях об ошибках.
 Для имени хоста используется `socket.gethostname()`.
 
-Сервис запускается с `threaded=False`: один процесс последовательно
-обрабатывает запросы. Это позволяет использовать простой цикл
-«прочитать — увеличить — записать» без параллельной записи внутри этого процесса.
-Решение рассчитано на один экземпляр приложения; совместная запись из нескольких
-контейнеров потребовала бы дополнительной синхронизации или базы данных.
+Сервис запускается с `threaded=True`: отдельные соединения обслуживаются
+в разных потоках. Поэтому заранее открытое браузером соединение без HTTP-запроса
+не блокирует остальные запросы.
+
+`counter_lock = Lock()` из стандартного модуля `threading` защищает чтение
+и весь цикл «прочитать — увеличить — записать». Пока один запрос работает
+с файлом, другой ожидает освобождения блокировки. Это предотвращает потерю
+увеличений и чтение файла в середине записи. Блокировка автоматически
+освобождается при выходе из `with`, в том числе при ошибке.
+
+Решение рассчитано на один процесс приложения. Для одновременной записи
+из нескольких контейнеров потребовалась бы межпроцессная синхронизация
+или база данных. Подробности исправления и проверки приведены в разделе 10.
 
 ### 4.2. Переменные окружения и dotenv
 
@@ -258,9 +267,9 @@ Flask запускается с `host="0.0.0.0"`. Это означает про
 
 ```powershell
 cd "C:\Users\misha\Desktop\ипр лаба 2\service"
-docker build -t ipr-lab2:1.0 .
+docker build -t ipr-lab2:1.1 .
 docker volume create ipr-lab2-demo-data
-docker run -d --name ipr-lab2-demo --hostname ipr-lab2-demo -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data ipr-lab2:1.0
+docker run -d --name ipr-lab2-demo --hostname ipr-lab2-demo -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data ipr-lab2:1.1
 curl.exe -i http://localhost:18080/counter
 curl.exe -i http://localhost:18080/increment
 curl.exe -i http://localhost:18080/increment
@@ -276,7 +285,7 @@ docker exec ipr-lab2-demo cat /data/counter.txt
 ```powershell
 docker stop ipr-lab2-demo
 docker rm ipr-lab2-demo
-docker run -d --name ipr-lab2-demo-new --hostname ipr-lab2-demo-new -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data ipr-lab2:1.0
+docker run -d --name ipr-lab2-demo-new --hostname ipr-lab2-demo-new -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data ipr-lab2:1.1
 curl.exe -i http://localhost:18080/counter
 curl.exe -i http://localhost:18080/increment
 docker volume inspect ipr-lab2-demo-data
@@ -290,7 +299,7 @@ docker volume inspect ipr-lab2-demo-data
 ```powershell
 docker stop ipr-lab2-demo-new
 docker rm ipr-lab2-demo-new
-docker run -d --name ipr-lab2-demo-ro --hostname ipr-lab2-demo-ro -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data:ro ipr-lab2:1.0
+docker run -d --name ipr-lab2-demo-ro --hostname ipr-lab2-demo-ro -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data:ro ipr-lab2:1.1
 curl.exe -i http://localhost:18080/increment
 curl.exe -i http://localhost:18080/counter
 docker stop ipr-lab2-demo-ro
@@ -317,6 +326,8 @@ py -m venv .venv
 Этот дополнительный способ не используется для проверки сценариев Docker.
 
 ## 6. Фактический прогон
+
+Ниже сохранён исходный прогон версии 1.0 от 21 ноября. Актуальная версия 1.1 повторно проверена 23 ноября; результаты находятся в разделе 10 и отдельном новом логе.
 
 Проверка выполнена 21 ноября 2026 года. Использованы Docker Desktop 4.99.0,
 Docker Engine 29.9.3 и Python 3.13.18 внутри образа.
@@ -718,3 +729,61 @@ volume. Если образ нужен существующему контейн
 - [Dockerfile](Dockerfile).
 - [Инструкция](README.md).
 - [Отдельный файл фактического лога](logs/run-2026-11-21.md).
+
+## 10. Исправление браузерного зависания 23 ноября 2026 года
+
+При обращении из браузера старая версия могла перестать отвечать, хотя
+контейнер оставался запущенным. Причина воспроизведена в отдельном контейнере:
+при `threaded=False` пустое предварительное TCP-соединение занимало единственный
+поток сервера. Следующий HTTP-запрос ожидал ответа до тайм-аута.
+Такое поведение однопоточного HTTP-сервера описано в
+[документации Python](https://docs.python.org/3/library/http.server.html#http.server.ThreadingHTTPServer).
+
+Результат теста старой версии:
+
+```text
+REPRODUCED: idle browser connection blocks the old single-threaded server
+TimeoutError: timed out
+```
+
+В версии `ipr-lab2:1.1` включено `threaded=True` и добавлена `threading.Lock`
+для защиты файлового счётчика. Новых сторонних библиотек не потребовалось.
+
+Результат того же теста исправленной версии:
+
+```text
+PASS: /counter responds while an idle browser connection stays open
+PASS: 40 concurrent increments produce exactly 1..40 with no lost updates
+```
+
+Проверка запускает отдельный сервер и использует временный файл, не затрагивая
+данные рабочего контейнера. Копия выполненного теста сохранена в
+[tests/browser_regression.py](tests/browser_regression.py). В полном логе
+его путь указан в служебной папке, из которой он выполнялся; код копии идентичен.
+
+После исправления заново выполнены все сценарии:
+
+| Проверка версии 1.1 | Результат |
+|---|---|
+| Чтение нового счётчика | HTTP 200, 0; файл не создаётся |
+| Два увеличения rw | HTTP 200, 1 и 2 |
+| Пересоздание контейнера с тем же volume | HTTP 200, сохранено 2 |
+| Увеличение в новом контейнере | HTTP 200, 3 |
+| Увеличение при ro | HTTP 500, прежнее значение 3 |
+| Чтение после отказа записи | HTTP 200, 3 |
+| Пустое соединение браузера | Другие запросы продолжают обслуживаться |
+| 40 параллельных увеличений | Получены все значения от 1 до 40 |
+| Dotenv и приоритет окружения | Проверки прошли |
+
+[Полный фактический лог новой сборки и повторного прогона](logs/browser-fix-2026-11-23.md).
+Volume этой проверки — `ipr-lab2-data-20261123`; счётчик в нём равен 3.
+Проверочные контейнеры после прогона удалены.
+
+Рабочий контейнер `ipr-counter` на порту 8080 заменён версией 1.1 с тем же
+volume `ipr-counter-data`. До и после замены значение счётчика равно 1.
+Проверка `http://localhost:8080/counter` после замены вернула:
+
+```text
+HTTP/1.1 200 OK
+{"container":"ipr-counter","count":1,"file":"/data/counter.txt"}
+```

@@ -26,9 +26,9 @@
 в режиме Linux-контейнеров. Python отдельно на Windows устанавливать не требуется.
 
 ```powershell
-docker build -t ipr-lab2:1.0 .
+docker build -t ipr-lab2:1.1 .
 docker volume create ipr-lab2-demo-data
-docker run -d --name ipr-lab2-demo --hostname ipr-lab2-demo -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data ipr-lab2:1.0
+docker run -d --name ipr-lab2-demo --hostname ipr-lab2-demo -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data ipr-lab2:1.1
 ```
 
 Проверь сервис:
@@ -59,7 +59,7 @@ docker exec ipr-lab2-demo cat /data/counter.txt
 ```powershell
 docker stop ipr-lab2-demo
 docker rm ipr-lab2-demo
-docker run -d --name ipr-lab2-demo-new --hostname ipr-lab2-demo-new -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data ipr-lab2:1.0
+docker run -d --name ipr-lab2-demo-new --hostname ipr-lab2-demo-new -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data ipr-lab2:1.1
 curl.exe -i http://localhost:18080/counter
 curl.exe -i http://localhost:18080/increment
 docker volume inspect ipr-lab2-demo-data
@@ -73,7 +73,7 @@ docker volume inspect ipr-lab2-demo-data
 ```powershell
 docker stop ipr-lab2-demo-new
 docker rm ipr-lab2-demo-new
-docker run -d --name ipr-lab2-demo-ro --hostname ipr-lab2-demo-ro -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data:ro ipr-lab2:1.0
+docker run -d --name ipr-lab2-demo-ro --hostname ipr-lab2-demo-ro -p 127.0.0.1:18080:5000 -v ipr-lab2-demo-data:/data:ro ipr-lab2:1.1
 curl.exe -i http://localhost:18080/increment
 curl.exe -i http://localhost:18080/counter
 docker stop ipr-lab2-demo-ro
@@ -114,3 +114,23 @@ volume `ipr-lab2-data-20261121` сохранён со значением 3.
 Текущая папка содержит локальный Git-репозиторий решения. Соседняя папка
 `idp-lab-2` содержит материалы преподавателя. Для передачи решения нужны
 файлы этой папки, включая `REPORT.md` и `logs/`.
+
+## Исправление работы в браузере
+
+Актуальная версия — `ipr-lab2:1.1`. Включены потоки Flask, чтобы предварительное
+соединение браузера не блокировало сервис. Работа с файлом защищена `Lock`
+из стандартной библиотеки Python. Все три сценария повторно проверены.
+
+- [Лог повторной проверки 23 ноября](logs/browser-fix-2026-11-23.md).
+- [Регрессионный тест](tests/browser_regression.py).
+
+Для отдельной проверки после сборки образа, из папки проекта:
+
+```powershell
+$testPath = (Resolve-Path .\tests\browser_regression.py).Path
+docker run --rm --mount "type=bind,source=$testPath,target=/checks/browser-regression.py,readonly" ipr-lab2:1.1 python /checks/browser-regression.py
+```
+
+Тест использует собственный временный файл и не изменяет рабочий счётчик.
+Контейнер `ipr-counter` на порту 8080 также обновлён; его существующий volume
+с данными сохранён. Его адрес — `http://localhost:8080/counter`.
