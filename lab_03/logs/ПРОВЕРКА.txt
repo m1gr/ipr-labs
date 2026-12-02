@@ -1,0 +1,56 @@
+PS> docker compose up --build -d --wait
+ Container ipr-lab-3-team-backend-1-1 Starting 
+ Container ipr-lab-3-team-backend-2-1 Starting 
+ Container ipr-lab-3-team-backend-1-1 Started 
+ Container ipr-lab-3-team-backend-2-1 Started 
+ Container ipr-lab-3-team-backend-1-1 Healthy 
+ Container ipr-lab-3-team-backend-2-1 Healthy 
+ Container ipr-lab-3-team-loadbalancer-1 Starting 
+ Container ipr-lab-3-team-loadbalancer-1 Started 
+ Container ipr-lab-3-team-backend-2-1 Healthy 
+ Container ipr-lab-3-team-loadbalancer-1 Healthy 
+ Container ipr-lab-3-team-backend-1-1 Healthy 
+PS> docker ps --filter label=com.docker.compose.project=ipr-lab-3-team
+CONTAINER ID   IMAGE                      COMMAND                  CREATED         STATUS                   PORTS                                 NAMES
+311b91aa699a   nginx:alpine               "/docker-entrypoint.…"   4 seconds ago   Up Less than a second    0.0.0.0:80->80/tcp, [::]:80->80/tcp   ipr-lab-3-team-loadbalancer-1
+5d6f2c5ba1e2   ipr-lab-3-team-backend-1   "python main.py"         4 seconds ago   Up 3 seconds (healthy)   5000/tcp                              ipr-lab-3-team-backend-1-1
+44132fd1987e   ipr-lab-3-team-backend-2   "python main.py"         4 seconds ago   Up 3 seconds (healthy)   5000/tcp                              ipr-lab-3-team-backend-2-1
+PS> curl.exe -fsS http://localhost/counter
+{"container":"backend-1","count":0,"file":"/data/counter.txt"}
+PS> 1..4 | ForEach-Object { curl.exe -fsS http://localhost/increment }
+{"container":"backend-2","count":1,"file":"/data/counter.txt"}
+{"container":"backend-1","count":2,"file":"/data/counter.txt"}
+{"container":"backend-2","count":3,"file":"/data/counter.txt"}
+{"container":"backend-1","count":4,"file":"/data/counter.txt"}
+PS> curl.exe -sS --max-time 3 http://localhost:5000/counter
+curl: (7) Failed to connect to localhost:5000 after 0 ms: Could not connect to server
+PS> Get-Content .\data\counter.txt
+4
+PS> docker compose stop backend-1
+ Container ipr-lab-3-team-backend-1-1 Stopping 
+ Container ipr-lab-3-team-backend-1-1 Stopped 
+PS> curl.exe -fsS http://localhost/increment
+{"container":"backend-2","count":5,"file":"/data/counter.txt"}
+PS> docker compose start --wait backend-1
+ Container ipr-lab-3-team-backend-1-1 Starting 
+ Container ipr-lab-3-team-backend-1-1 Started 
+ Container ipr-lab-3-team-backend-1-1 Waiting 
+ Container ipr-lab-3-team-backend-1-1 Healthy 
+PS> 1..20 | ForEach-Object -ThrottleLimit 8 -Parallel { Invoke-RestMethod http://localhost/increment -TimeoutSec 10 }
+20 ответов, значения: 6–25.
+PS> docker compose down
+ Container ipr-lab-3-team-loadbalancer-1 Stopping 
+ Container ipr-lab-3-team-loadbalancer-1 Stopped 
+ Container ipr-lab-3-team-loadbalancer-1 Removing 
+ Container ipr-lab-3-team-loadbalancer-1 Removed 
+ Container ipr-lab-3-team-backend-1-1 Stopping 
+ Container ipr-lab-3-team-backend-2-1 Stopping 
+ Container ipr-lab-3-team-backend-1-1 Stopped 
+ Container ipr-lab-3-team-backend-1-1 Removing 
+ Container ipr-lab-3-team-backend-1-1 Removed 
+ Container ipr-lab-3-team-backend-2-1 Stopped 
+ Container ipr-lab-3-team-backend-2-1 Removing 
+ Container ipr-lab-3-team-backend-2-1 Removed 
+ Network ipr-lab-3-team_default Removing 
+ Network ipr-lab-3-team_default Removed 
+Все проверки пройдены.
