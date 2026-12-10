@@ -1,0 +1,14 @@
+.python_base:
+  image: python:3.13-alpine
+  before_script:
+    - pip install -r requirements-dev.txt
+
+.unit:
+  extends: .python_base
+  script:
+    - python -m pytest -q tests/test_unit.py
+
+.integration:
+  extends: .python_base
+  script:
+    - python -m pytest -q tests/test_integration.py

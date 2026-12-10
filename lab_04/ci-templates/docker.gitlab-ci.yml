@@ -1,0 +1,22 @@
+.docker_base:
+  image: docker:24.0.5-cli
+  services:
+    - name: docker:24.0.5-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+
+.docker_build:
+  extends: .docker_base
+  script:
+    - docker build -t "counter:$CI_COMMIT_SHA" .
+    - docker save -o counter.tar "counter:$CI_COMMIT_SHA"
+  artifacts:
+    paths:
+      - counter.tar
+
+.docker_check:
+  extends: .docker_base
+  script:
+    - docker load -i counter.tar
